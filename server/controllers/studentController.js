@@ -5,6 +5,44 @@ import Student from "../models/studentModel.js";
 import User from "../models/userModel.js";
 import Sclass from "../models/sclassModel.js";
 
+// Helper to format Date ISO string to readable YYYY-MM-DD string
+const formatStudentDob = (student) => {
+  const studentObj = student.toObject ? student.toObject() : { ...student };
+  if (studentObj.dob) {
+    studentObj.dob = new Date(studentObj.dob).toISOString().split("T")[0];
+  }
+  return studentObj;
+};
+
+// Helper to build MongoDB search criteria for name, email, and rollNum
+const buildSearchQuery = (search) => {
+  if (!search) return {};
+  const searchRegex = new RegExp(search.trim(), "i");
+  const numValue = Number(search.trim());
+
+  const searchConditions = [
+    { firstName: { $regex: searchRegex } },
+    { lastName: { $regex: searchRegex } },
+    { email: { $regex: searchRegex } },
+    {
+      $expr: {
+        $regexMatch: {
+          input: { $concat: ["$firstName", " ", "$lastName"] },
+          regex: search.trim(),
+          options: "i",
+        },
+      },
+    },
+  ];
+
+  // If search query is a valid number, also match numerical rollNum
+  if (!isNaN(numValue)) {
+    searchConditions.push({ rollNum: numValue });
+  }
+
+  return { $or: searchConditions };
+};
+
 export const registerStudent = asyncHandler(async (req, res, next) => {
   const {
     firstName,
@@ -13,7 +51,6 @@ export const registerStudent = asyncHandler(async (req, res, next) => {
     dob,
     rollNum,
     password,
-    phone,
     address,
     schoolName,
     sclassName,
@@ -26,7 +63,6 @@ export const registerStudent = asyncHandler(async (req, res, next) => {
     !dob ||
     !rollNum ||
     !password ||
-    !phone ||
     !address ||
     !schoolName ||
     !sclassName
@@ -37,7 +73,9 @@ export const registerStudent = asyncHandler(async (req, res, next) => {
   const existingUser = await User.findOne({ email });
   const existingStudent = await Student.findOne({ email });
   if (existingUser || existingStudent) {
-    return next(new ErrorHandler("A student with this email already exists", 400));
+    return next(
+      new ErrorHandler("A student with this email already exists", 400)
+    );
   }
 
   if (!req.files?.studentAvatar) {
@@ -45,9 +83,12 @@ export const registerStudent = asyncHandler(async (req, res, next) => {
   }
 
   const studentAvatar = req.files.studentAvatar;
-  const uploadResult = await cloudinary.v2.uploader.upload(studentAvatar.tempFilePath, {
-    folder: "StudentAvatars",
-  });
+  const uploadResult = await cloudinary.v2.uploader.upload(
+    studentAvatar.tempFilePath,
+    {
+      folder: "StudentAvatars",
+    }
+  );
 
   if (!uploadResult?.secure_url) {
     return next(new ErrorHandler("Avatar upload failed", 500));
@@ -65,10 +106,9 @@ export const registerStudent = asyncHandler(async (req, res, next) => {
     firstName,
     lastName,
     email,
-    dob,
+    dob: new Date(dob),
     rollNum,
     password: user.password,
-    phone,
     address,
     schoolName,
     sclassName,
@@ -81,14 +121,20 @@ export const registerStudent = asyncHandler(async (req, res, next) => {
 
   res.status(201).json({
     success: true,
-    student,
+    student: formatStudentDob(student),
   });
 });
 
 export const getAllStudents = asyncHandler(async (req, res) => {
-  const students = await Student.find().select(
-    "firstName lastName email rollNum phone address studentAvatar sclassName schoolName user"
+  const { search } = req.query;
+  const filter = buildSearchQuery(search);
+
+  const rawStudents = await Student.find(filter).select(
+    "firstName lastName email rollNum address dob studentAvatar sclassName schoolName user"
   );
+
+  const students = rawStudents.map(formatStudentDob);
+
   res.status(200).json({
     success: true,
     students,
@@ -103,7 +149,7 @@ export const getStudentById = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({
     success: true,
-    student,
+    student: formatStudentDob(student),
   });
 });
 
@@ -118,6 +164,7 @@ const normalizeClassValue = (value) => {
 export const getStudentsByClass = asyncHandler(async (req, res) => {
   const incomingClassName = req.params.sclassName || "";
   const incomingKey = normalizeClassValue(incomingClassName);
+  const { search } = req.query;
 
   const classRecords = await Sclass.find({}).select("sclassName");
   const matchingClassNames = classRecords
@@ -130,12 +177,24 @@ export const getStudentsByClass = asyncHandler(async (req, res) => {
     ? new RegExp(`(^|[^\\d])${incomingKey}([^\\d]|$)`, "i")
     : null;
 
-  const studentByClass = await Student.find({
+  const classCondition = {
     $or: [
       { sclassName: { $in: classFilters } },
       ...(classPattern ? [{ sclassName: { $regex: classPattern } }] : []),
     ],
-  }).select("name firstName lastName email rollNum sclassName schoolName user");
+  };
+
+  const searchQuery = buildSearchQuery(search);
+
+  const query = Object.keys(searchQuery).length
+    ? { $and: [classCondition, searchQuery] }
+    : classCondition;
+
+  const rawStudents = await Student.find(query).select(
+    "firstName lastName email rollNum address dob studentAvatar sclassName schoolName user"
+  );
+
+  const studentByClass = rawStudents.map(formatStudentDob);
 
   res.status(200).json({
     success: true,
@@ -143,14 +202,23 @@ export const getStudentsByClass = asyncHandler(async (req, res) => {
   });
 });
 
-
 export const updateStudent = asyncHandler(async (req, res, next) => {
   const student = await Student.findById(req.params.id);
   if (!student) {
     return next(new ErrorHandler("Student not found", 404));
   }
 
-  const { email, password, firstName, lastName, phone, address, schoolName, sclassName } = req.body;
+  const {
+    email,
+    password,
+    firstName,
+    lastName,
+    dob,
+    rollNum,
+    address,
+    schoolName,
+    sclassName,
+  } = req.body;
 
   if (email && email !== student.email) {
     const emailInUse = await Student.findOne({ email });
@@ -178,7 +246,8 @@ export const updateStudent = asyncHandler(async (req, res, next) => {
 
   if (firstName) student.firstName = firstName;
   if (lastName) student.lastName = lastName;
-  if (phone) student.phone = phone;
+  if (dob) student.dob = new Date(dob);
+  if (rollNum) student.rollNum = rollNum;
   if (address) student.address = address;
   if (schoolName) student.schoolName = schoolName;
   if (sclassName) student.sclassName = sclassName;
@@ -201,7 +270,7 @@ export const updateStudent = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({
     success: true,
-    student,
+    student: formatStudentDob(student),
   });
 });
 
