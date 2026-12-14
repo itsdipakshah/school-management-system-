@@ -3,9 +3,9 @@ import { asyncHandler } from "../middlewares/asyncHandler.js";
 import Complain from "../models/complainModel.js";
 
 export const createComplaint = asyncHandler(async (req, res, next) => {
-  const { title, description, school } = req.body;
+  const { title, description, school , Class , date } = req.body;
 
-  if (!title || !description || !school) {
+  if (!title || !description || !school || !Class || !date) {
     return next(new ErrorHandler("Title, description, and school id are required", 400));
   }
 
@@ -13,6 +13,8 @@ export const createComplaint = asyncHandler(async (req, res, next) => {
     user: req.user._id,
     title,
     description,
+    Class :req.Sclass._id,
+    date,
     school: req.user._id,
   });
 

@@ -16,6 +16,12 @@ const complainSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    Class:{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Sclass", // Jo complain gari ra cha(Student or Teacher)
+      required: true,
+
+    },
     date: {
       type: Date,
       default: Date.now,

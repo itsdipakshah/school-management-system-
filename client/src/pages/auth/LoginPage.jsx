@@ -1,4 +1,3 @@
-import React, { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -17,7 +16,6 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import useAuth from "@/hooks/UseAuth";
-import { useTheme } from "next-themes";
 
 // firstly schema
 const loginSchema = z.object({
@@ -30,16 +28,6 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const { token, login, user } = useAuth();
 
-  if (token && user) {
-    const dashboardPath =
-      user.role === "Admin"
-        ? "/admin/dashboard"
-        : user.role === "Teacher"
-          ? "/teacher/dashboard"
-          : "/student/dashboard";
-    return <Navigate to={dashboardPath} />;
-  }
-
   const form = useForm({
     resolver: zodResolver(loginSchema),
     defaultValues: {
@@ -50,8 +38,6 @@ const LoginPage = () => {
   });
 
   const onSubmit = async (data) => {
-    console.log(data);
-
     const newData = {
       email: data.email,
       password: data.password,
@@ -60,7 +46,6 @@ const LoginPage = () => {
 
     try {
       const response = await api.post("/users/login", newData);
-      console.log(response);
 
       if (response.data.success) {
         toast.success("Login successfully");
@@ -76,18 +61,22 @@ const LoginPage = () => {
         toast.error("Login failed, Try again");
       }
     } catch (error) {
-      console.log("login failed", error);
-      toast.error("Login failed, try again");
+      const message =
+        error?.response?.data?.message ||
+        "Login failed. Please check your credentials and try again.";
+      toast.error(message);
     }
   };
-   const { theme, systemTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-  const isDark = mounted
-    ? (theme === "system" ? systemTheme : theme) === "dark"
-    : true
+
+  if (token && user) {
+    const dashboardPath =
+      user.role === "Admin"
+        ? "/admin/dashboard"
+        : user.role === "Teacher"
+          ? "/teacher/dashboard"
+          : "/student/dashboard";
+    return <Navigate to={dashboardPath} />;
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#AAC4F5] px-4 py-16">
